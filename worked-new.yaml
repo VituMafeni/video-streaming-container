@@ -1,0 +1,132 @@
+# apiVersion: apps/v1
+# kind: Deployment
+# metadata:
+#   name: vlc-streamer
+#   labels:
+#     app: vlc-streamer
+# spec:
+#   replicas: 1
+#   selector:
+#     matchLabels:
+#       app: vlc-streamer
+#   template:
+#     metadata:
+#       labels:
+#         app: vlc-streamer
+#     spec:
+#       containers:
+#       - name: vlc
+#         image: vitu1/vlc-video-app:v0.3   # <-- change to your registry if needed
+#         imagePullPolicy: IfNotPresent
+#         ports:
+#         - containerPort: 8554   # RTSP
+#         - containerPort: 8080   # Web UI
+# ---
+# apiVersion: v1
+# kind: Service
+# metadata:
+#   name: vlc-streamer-service
+#   labels:
+#     app: vlc-streamer
+# spec:
+#   type: NodePort
+#   selector:
+#     app: vlc-streamer
+#   ports:
+#     - name: rtsp
+#       port: 8554
+#       targetPort: 8554
+#       nodePort: 30554   # RTSP stream accessible via <nodeIP>:30554
+#     - name: http
+#       port: 8080
+#       targetPort: 8080
+#       nodePort: 30080   # Web UI accessible via <nodeIP>:30080
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vlc-video
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vlc-video
+  template:
+    metadata:
+      labels:
+        app: vlc-video
+    spec:
+      containers:
+      - name: vlc
+        image: vitu1/vlc-video-app:v0.4
+        ports:
+        - containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 8080
+          initialDelaySeconds: 15
+          periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vlc-video-service
+spec:
+  selector:
+    app: vlc-video
+  type: NodePort       # Change to LoadBalancer if using a cloud provider
+  ports:
+    - protocol: TCP
+      port: 8080       # Cluster port
+      targetPort: 8080 # Container port
+      nodePort: 30080  # Optional: fixed NodePort for external access
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+FROM ubuntu:24.04
+
+ARG UID="2000"
+ARG GID="2000"
+
+# Install VLC (headless) and wget
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y vlc wget && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /opt/vlc-media && \
+    groupadd -g $GID vlc && \
+    useradd -m -d /opt/vlc-media -u $UID -g vlc -s /bin/bash vlc
+
+# Copy the video into container
+COPY /video/kubecon.mp4 /opt/vlc-media/
+RUN chown -R vlc:vlc /opt/vlc-media
+
+# Switch to VLC user
+USER vlc
+WORKDIR /opt/vlc-media
+
+# Expose HTTP streaming port
+EXPOSE 8080
+
+# Run VLC in headless mode streaming over HTTP
+ENTRYPOINT ["cvlc", "--intf", "dummy", "kubecon.mp4", "--loop", "--sout=#transcode{vcodec=h264,acodec=mp3,scodec=none}:http{mux=ffmpeg{mux=flv},dst=:8080/}", "--network-caching=1500"]
