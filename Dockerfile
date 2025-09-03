@@ -1,23 +1,32 @@
-FROM alpine:latest
+FROM ubuntu:24.04
 
-ARG UID="1000"
-ARG GID="1000"
+# Install FFmpeg + Nginx
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y ffmpeg nginx && \
+    rm -rf /var/lib/apt/lists/*
 
-RUN apk update && \
-    apk add wget && \
-    apk add vlc && \
-    rm -rf /var/cache/apk/* && \
-    mkdir -p /opt/vlc-media && \
-    addgroup --g "${GID}" -S vlc && \
-    adduser -h /opt/vlc-media -s /bin/sh -u "${UID}" -G vlc -S vlc
-COPY /video/frozen.mp4 /opt/vlc-media
-RUN chown vlc:vlc -R /opt/vlc-media
+# Create media folder
+RUN mkdir -p /opt/media
+WORKDIR /opt/media
 
+# Copy video
+COPY /video/kubecon.mp4 /opt/media/
+
+# Configure Nginx to serve HLS
+RUN echo "server { \
+    listen 8080; \
+    location / { \
+        root /opt/media; \
+        types { application/vnd.apple.mpegurl m3u8; video/mp2t ts; } \
+        add_header Cache-Control no-cache; \
+    } \
+}" > /etc/nginx/sites-available/default
+
+# Expose HTTP port
 EXPOSE 8080
-EXPOSE 554
-EXPOSE 8554
 
-USER "vlc"
-WORKDIR /opt/vlc-media
+# Use a script to start FFmpeg and Nginx in the foreground
+COPY start.sh /start.sh
+RUN chmod +x /start.sh
 
-ENTRYPOINT [ "/usr/bin/cvlc" ]
+CMD ["/start.sh"]

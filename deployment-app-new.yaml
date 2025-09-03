@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vlc-video
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vlc-video
+  template:
+    metadata:
+      labels:
+        app: vlc-video
+    spec:
+      containers:
+      - name: vlc
+        image: vitu1/vlc-video-app:v0.5  # your updated image
+        ports:
+        - containerPort: 8080
+        readinessProbe:
+          tcpSocket:
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        livenessProbe:
+          tcpSocket:
+            port: 8080
+          initialDelaySeconds: 15
+          periodSeconds: 20
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vlc-video-service
+spec:
+  selector:
+    app: vlc-video
+  type: NodePort
+  ports:
+    - protocol: TCP
+      port: 8080       # Cluster port
+      targetPort: 8080 # Container port
+      nodePort: 30080  # External port accessible on node IPs

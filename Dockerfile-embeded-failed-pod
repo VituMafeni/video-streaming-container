@@ -1,0 +1,29 @@
+FROM alpine:latest
+
+ARG UID="1000"
+ARG GID="1000"
+
+# Install VLC and dependencies
+RUN apk update && \
+    apk add --no-cache wget vlc && \
+    rm -rf /var/cache/apk/* && \
+    mkdir -p /opt/vlc-media && \
+    addgroup --g "${GID}" -S vlc && \
+    adduser -h /opt/vlc-media -s /bin/sh -u "${UID}" -G vlc -S vlc
+
+# Copy video into the container
+COPY /video/kubecon.mp4 /opt/vlc-media/
+
+# Set ownership
+RUN chown vlc:vlc -R /opt/vlc-media
+
+# Expose RTSP and VLC web ports
+EXPOSE 8080
+EXPOSE 554
+EXPOSE 8554
+
+USER vlc
+WORKDIR /opt/vlc-media
+
+# Start VLC streaming kubecon.mp4 on RTSP port 8554
+ENTRYPOINT ["/usr/bin/cvlc", "kubecon.mp4", "--loop", ":sout=#gather:rtp{sdp=rtsp://0.0.0.0:8554/}", ":network-caching=1500", ":sout-all", ":sout-keep"]
